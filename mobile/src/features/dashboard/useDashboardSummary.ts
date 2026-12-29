@@ -1,6 +1,6 @@
 import { localizeSystemMessage, translate } from "../../localization";
 import { useCallback } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import type {
   AccountSummary,
@@ -202,6 +202,7 @@ export const useDashboardSummary = (filters: DashboardSummaryFilters) => {
     queryFn: () => fetchDashboardSummary(filters, handleUnauthorized),
     staleTime: 0,
     refetchOnMount: "always",
+    placeholderData: keepPreviousData,
   });
 
   const refresh = useCallback(async () => {

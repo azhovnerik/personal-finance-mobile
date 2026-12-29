@@ -1,14 +1,16 @@
 import { translate } from "../../src/localization";
 import { useLocalization } from "../../src/localization/LocalizationProvider";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { useEffect, useMemo, useState } from "react";
+import { AppState, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect } from "@react-navigation/native";
 
 import {Card, Chip, DateInput, ScreenContainer, Select, Text, colors, spacing} from "../../src/shared/ui";
 import { mockUser } from "../../src/shared/mocks";
 import { TransactionFilters, useTransactions } from "../../src/features/transactions/useTransactions";
 import { useAccounts } from "../../src/features/accounts/useAccounts";
 import { CategoryIcon } from "../../src/features/categories/components/CategoryIcon";
+import { subscribeTransactionsChanged } from "../../src/shared/lib/events/transactions";
 
 const toYmd = (d: Date) => {
     // локальная дата в YYYY-MM-DD без UTC-сдвига
@@ -39,6 +41,38 @@ export default function TransactionsScreen() {
         accountId: null,
     });
     const { transactions } = useTransactions(filters);
+    const defaultPeriodRef = useRef(defaultPeriod);
+
+    // When the calendar day changes, roll forward only the dates the user has not edited.
+    const syncDefaultPeriod = useCallback(() => {
+        const previousDefault = defaultPeriodRef.current;
+        const nextDefault = getDefaultPeriod();
+        if (nextDefault.endDate === previousDefault.endDate) {
+            return;
+        }
+        defaultPeriodRef.current = nextDefault;
+        setFilters((prev) => {
+            // A custom end date means a user-selected range: keep it whole so it can never become inverted.
+            if (prev.endDate !== previousDefault.endDate) {
+                return prev;
+            }
+            const startDate = prev.startDate === previousDefault.startDate ? nextDefault.startDate : prev.startDate;
+            return { ...prev, startDate, endDate: nextDefault.endDate };
+        });
+    }, []);
+
+    useFocusEffect(syncDefaultPeriod);
+
+    useEffect(() => {
+        const subscription = AppState.addEventListener("change", (state) => {
+            if (state === "active") {
+                syncDefaultPeriod();
+            }
+        });
+        return () => subscription.remove();
+    }, [syncDefaultPeriod]);
+
+    useEffect(() => subscribeTransactionsChanged(syncDefaultPeriod), [syncDefaultPeriod]);
     const { accounts } = useAccounts();
 
     useEffect(() => {

@@ -1,6 +1,6 @@
 import { financialFetch as fetch } from "../subscriptions/financialAccessEvents";
 import { localizeSystemMessage, translate } from "../../localization";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import client from "../../shared/lib/api/client";
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from "../../shared/lib/events/transactions";
@@ -96,6 +96,7 @@ export const useTransactions = (
   const [transactions, setTransactions] = useState<TransactionDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const latestRequestIdRef = useRef(0);
 
   const visibleTransactions = useCallback(
     (items: TransactionDto[]) => items.filter((transaction) => transaction.type !== "CHANGE_BALANCE"),
@@ -103,11 +104,17 @@ export const useTransactions = (
   );
 
   const loadTransactions = useCallback(async (nextFilters?: TransactionFilters) => {
+    // Only the latest request may update state, so a slower response for older filters cannot overwrite newer data.
+    const requestId = ++latestRequestIdRef.current;
+    const isStale = () => requestId !== latestRequestIdRef.current;
     setIsLoading(true);
     setError(null);
 
     try {
       const token = await getToken();
+      if (isStale()) {
+        return;
+      }
       if (!token) {
         setTransactions([]);
         setError(translate("Your session has expired. Sign in again."));
@@ -126,6 +133,9 @@ export const useTransactions = (
         headers,
         params: query ? { query } : undefined,
       });
+      if (isStale()) {
+        return;
+      }
       if (apiError || !data) {
         if (response.status === 401) {
           setError(translate("Your session has expired. Sign in again."));
@@ -138,10 +148,15 @@ export const useTransactions = (
         setTransactions(visibleTransactions(data as TransactionDto[]));
       }
     } catch {
+      if (isStale()) {
+        return;
+      }
       setTransactions([]);
       setError(translate("Unable to load transactions."));
     } finally {
-      setIsLoading(false);
+      if (!isStale()) {
+        setIsLoading(false);
+      }
     }
   }, [filters, handleUnauthorized, useMocks, visibleTransactions]);
 

@@ -90,15 +90,26 @@ export default function DashboardScreen() {
 
   const { summary, isLoading, isRefreshing, error, refresh } = useDashboardSummary(filters);
 
-  // Returns true when the calendar day changed; the new query key then triggers a fresh fetch by itself.
+  // Rolls the period forward when the calendar day changes. Returns true when the active filters change,
+  // because the new query key then triggers a fresh fetch by itself.
   const syncToday = useCallback(() => {
     const next = toYmd(new Date());
     if (next === today) {
       return false;
     }
+    const previousDefault = getThisMonthPeriod(today);
+    const nextDefault = getThisMonthPeriod(next);
+    // Custom dates follow the day only while the user has not edited the end date, so the range never inverts.
+    const rollCustom = customEndDate === previousDefault.endDate;
     setToday(next);
-    return true;
-  }, [today]);
+    if (rollCustom) {
+      setCustomEndDate(nextDefault.endDate);
+      if (customStartDate === previousDefault.startDate) {
+        setCustomStartDate(nextDefault.startDate);
+      }
+    }
+    return periodPreset !== "CUSTOM" || rollCustom;
+  }, [customEndDate, customStartDate, periodPreset, today]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {

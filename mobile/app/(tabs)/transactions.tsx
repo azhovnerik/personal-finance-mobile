@@ -52,12 +52,12 @@ export default function TransactionsScreen() {
         }
         defaultPeriodRef.current = nextDefault;
         setFilters((prev) => {
-            const startDate = prev.startDate === previousDefault.startDate ? nextDefault.startDate : prev.startDate;
-            const endDate = prev.endDate === previousDefault.endDate ? nextDefault.endDate : prev.endDate;
-            if (startDate === prev.startDate && endDate === prev.endDate) {
+            // A custom end date means a user-selected range: keep it whole so it can never become inverted.
+            if (prev.endDate !== previousDefault.endDate) {
                 return prev;
             }
-            return { ...prev, startDate, endDate };
+            const startDate = prev.startDate === previousDefault.startDate ? nextDefault.startDate : prev.startDate;
+            return { ...prev, startDate, endDate: nextDefault.endDate };
         });
     }, []);
 

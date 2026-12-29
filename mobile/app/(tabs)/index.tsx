@@ -2,7 +2,7 @@ import { useFinancialAccess } from "../../src/features/subscriptions/FinancialAc
 import { translate } from "../../src/localization";
 import { useLocalization } from "../../src/localization/LocalizationProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { AppState, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { useQueryClient } from "@tanstack/react-query";
@@ -40,22 +40,26 @@ const toYmd = (date: Date) => {
   return `${year}-${month}-${day}`;
 };
 
-const getThisMonthPeriod = () => {
-  const now = new Date();
+const fromYmd = (value: string) => {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+};
+
+const getThisMonthPeriod = (today: string) => {
+  const now = fromYmd(today);
   const start = new Date(now.getFullYear(), now.getMonth(), 1);
   return {
     startDate: toYmd(start),
-    endDate: toYmd(now),
+    endDate: today,
   };
 };
 
-const getLast30DaysPeriod = () => {
-  const now = new Date();
-  const start = new Date(now);
-  start.setDate(now.getDate() - 29);
+const getLast30DaysPeriod = (today: string) => {
+  const start = fromYmd(today);
+  start.setDate(start.getDate() - 29);
   return {
     startDate: toYmd(start),
-    endDate: toYmd(now),
+    endDate: today,
   };
 };
 
@@ -65,14 +69,15 @@ export default function DashboardScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("THIS_MONTH");
-  const [initialThisMonthPeriod] = useState(() => getThisMonthPeriod());
+  const [today, setToday] = useState(() => toYmd(new Date()));
+  const [initialThisMonthPeriod] = useState(() => getThisMonthPeriod(today));
   const [customStartDate, setCustomStartDate] = useState(initialThisMonthPeriod.startDate);
   const [customEndDate, setCustomEndDate] = useState(initialThisMonthPeriod.endDate);
   const [breakdownType, setBreakdownType] = useState<"expenses" | "income">("expenses");
 
   const filters = useMemo(() => {
     if (periodPreset === "LAST_30_DAYS") {
-      return getLast30DaysPeriod();
+      return getLast30DaysPeriod(today);
     }
     if (periodPreset === "CUSTOM") {
       return {
@@ -80,21 +85,44 @@ export default function DashboardScreen() {
         endDate: customEndDate || null,
       };
     }
-    return getThisMonthPeriod();
-  }, [customEndDate, customStartDate, periodPreset]);
+    return getThisMonthPeriod(today);
+  }, [customEndDate, customStartDate, periodPreset, today]);
 
   const { summary, isLoading, isRefreshing, error, refresh } = useDashboardSummary(filters);
 
+  // Returns true when the calendar day changed; the new query key then triggers a fresh fetch by itself.
+  const syncToday = useCallback(() => {
+    const next = toYmd(new Date());
+    if (next === today) {
+      return false;
+    }
+    setToday(next);
+    return true;
+  }, [today]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        syncToday();
+      }
+    });
+    return () => subscription.remove();
+  }, [syncToday]);
+
   useEffect(() => {
     return subscribeTransactionsChanged(() => {
-      void refresh();
+      if (!syncToday()) {
+        void refresh();
+      }
     });
-  }, [refresh]);
+  }, [refresh, syncToday]);
 
   useFocusEffect(
     useCallback(() => {
-      void refresh();
-    }, [refresh]),
+      if (!syncToday()) {
+        void refresh();
+      }
+    }, [refresh, syncToday]),
   );
 
   const breakdownList = useMemo(() => {
